@@ -42,8 +42,28 @@
     padding: 12px 14px;
     margin-bottom: 8px;
     cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 12px;
   }
   #list li:hover, #list li.active { border-color: var(--accent); }
+  .info { flex: 1; min-width: 0; }
+  .route-btn {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .route-btn:hover { opacity: 0.9; }
+  .route-btn svg { width: 16px; height: 16px; }
   .name { font-weight: 600; }
   .category { display: inline-block; font-size: 0.75rem; color: var(--accent); margin-left: 6px; }
   .address, .desc { font-size: 0.9rem; color: var(--muted); margin-top: 2px; }
@@ -98,13 +118,24 @@
   const emptyEl = document.getElementById("empty");
   const searchEl = document.getElementById("search");
 
+  function lienItineraire(c) {
+    return "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(c.nom + ", " + c.adresse);
+  }
+
   const items = commercants.map((c) => {
     const li = document.createElement("li");
     li.innerHTML =
-      '<span class="name">' + c.nom + "</span>" +
-      (c.categorie ? '<span class="category">' + c.categorie + "</span>" : "") +
-      '<div class="address">' + c.adresse + "</div>" +
-      (c.description ? '<div class="desc">' + c.description + "</div>" : "");
+      '<div class="info">' +
+        '<span class="name">' + c.nom + "</span>" +
+        (c.categorie ? '<span class="category">' + c.categorie + "</span>" : "") +
+        '<div class="address">' + c.adresse + "</div>" +
+        (c.description ? '<div class="desc">' + c.description + "</div>" : "") +
+      "</div>" +
+      '<a class="route-btn" href="' + lienItineraire(c) + '" target="_blank" rel="noopener" aria-label="Itinéraire vers ' + c.nom + '">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>' +
+        "Y aller</a>";
+    // Le bouton ouvre l'itinéraire sans déclencher le centrage de la carte
+    li.querySelector(".route-btn").addEventListener("click", (e) => e.stopPropagation());
     listEl.appendChild(li);
     return { c, li, marker: null, pos: null };
   });
@@ -123,7 +154,7 @@
   items.forEach((item) => {
     const c = item.c;
     const pos = [c.lat, c.lng];
-    const itineraire = "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(c.nom + ", " + c.adresse);
+    const itineraire = lienItineraire(c);
     item.pos = pos;
     item.marker = L.marker(pos).addTo(map).bindPopup(
       '<div class="popup"><strong>' + c.nom + "</strong><br>" + c.adresse +
