@@ -74,9 +74,18 @@
     align-items: center;
     gap: 14px;
   }
-  /* LOGO (holder) : remplace le bloc .logo dans le HTML par <img class="logo" src="logo.png" alt="CIC"> */
+  /* Logo : hauteur fixe, largeur selon les proportions de l'image */
   .logo {
-    <img class="logo" src="logo_cic.png" alt="CIC">
+    height: 36px;
+    width: 76px;
+    flex-shrink: 0;
+    border: 1px dashed var(--muted);
+    display: grid;
+    place-items: center;
+    font-size: 0.6rem;
+    font-weight: 700;
+    color: var(--muted);
+    object-fit: contain;
   }
   img.logo { border: 0; width: auto; }
   h1 {
@@ -247,8 +256,8 @@
 
 <div class="topbar">
 <header>
-  <!-- LOGO (placeholder) : remplace cette ligne par <img class="logo" src="logo.png" alt="CIC"> -->
-  <div class="logo" aria-hidden="true">LOGO</div>
+  <!-- LOGO : fichier logo_cic.png, à placer à côté de index.html -->
+  <img class="logo" src="logo_cic.png" alt="CIC">
   <div>
     <h1>Nos commerçants partenaires</h1>
     <p>Touchez un commerçant pour le voir sur la carte.</p>
