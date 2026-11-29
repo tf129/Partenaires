@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nos commerçants partenaires</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root {
+    --bg: #f7f5f0;
+    --card: #ffffff;
+    --text: #1f2a2e;
+    --muted: #5f6b70;
+    --accent: #1f6f78;
+    --border: #e3dfd6;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header {
+    padding: 24px 16px 8px;
+    max-width: 800px;
+    margin: 0 auto;
+  }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  header p { margin: 0; color: var(--muted); }
+  main { max-width: 800px; margin: 0 auto; padding: 0 16px 24px; }
+  #search {
+    width: 100%;
+    padding: 12px 14px;
+    margin: 16px 0 12px;
+    font-size: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--card);
+  }
+  #list { list-style: none; padding: 0; margin: 0 0 20px; }
+  #list li {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 8px;
+    cursor: pointer;
+  }
+  #list li:hover, #list li.active { border-color: var(--accent); }
+  .name { font-weight: 600; }
+  .category {
+    display: inline-block;
+    font-size: 0.75rem;
+    color: var(--accent);
+    margin-left: 6px;
+  }
+  .address, .desc { font-size: 0.9rem; color: var(--muted); margin-top: 2px; }
+  #map {
+    height: 420px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+  }
+  .popup a { color: var(--accent); }
+  #empty { color: var(--muted); display: none; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Nos commerçants partenaires</h1>
+  <p>Touchez un commerçant pour le voir sur la carte.</p>
+</header>
+
+<main>
+  <input id="search" type="search" placeholder="Rechercher un commerçant…">
+  <ul id="list"></ul>
+  <p id="empty">Aucun commerçant trouvé.</p>
+  <div id="map"></div>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  // ===== TES COMMERÇANTS : modifie uniquement cette liste =====
+  // Pour trouver lat/lng : clic droit sur le lieu dans Google Maps,
+  // les coordonnées s'affichent en premier (ex : 48.8566, 2.3522).
+  const commercants = [
+    {
+      nom: "Boulangerie Exemple",
+      categorie: "Boulangerie",
+      adresse: "1 rue de l'Exemple",
+      description: "-10 % sur présentation de la carte",
+      lat: 48.8566,
+      lng: 2.3522
+    },
+    {
+      nom: "Café du Coin",
+      categorie: "Café",
+      adresse: "5 place de la Mairie",
+      description: "Un café offert",
+      lat: 48.8584,
+      lng: 2.3470
+    },
+    {
+      nom: "Librairie des Pages",
+      categorie: "Librairie",
+      adresse: "12 avenue des Livres",
+      description: "",
+      lat: 48.8530,
+      lng: 2.3499
+    }
+  ];
+  // =============================================================
+
+  const map = L.map("map");
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  }).addTo(map);
+
+  const listEl = document.getElementById("list");
+  const emptyEl = document.getElementById("empty");
+  const searchEl = document.getElementById("search");
+
+  const items = commercants.map((c) => {
+    const itineraire = "https://www.google.com/maps/dir/?api=1&destination=" + c.lat + "," + c.lng;
+    const marker = L.marker([c.lat, c.lng]).addTo(map).bindPopup(
+      '<div class="popup"><strong>' + c.nom + "</strong><br>" +
+      c.adresse + (c.description ? "<br>" + c.description : "") +
+      '<br><a href="' + itineraire + '" target="_blank" rel="noopener">Itinéraire</a></div>'
+    );
+
+    const li = document.createElement("li");
+    li.innerHTML =
+      '<span class="name">' + c.nom + "</span>" +
+      (c.categorie ? '<span class="category">' + c.categorie + "</span>" : "") +
+      '<div class="address">' + c.adresse + "</div>" +
+      (c.description ? '<div class="desc">' + c.description + "</div>" : "");
+    li.addEventListener("click", () => {
+      document.querySelectorAll("#list li").forEach((el) => el.classList.remove("active"));
+      li.classList.add("active");
+      map.setView([c.lat, c.lng], 17);
+      marker.openPopup();
+      document.getElementById("map").scrollIntoView({ behavior: "smooth" });
+    });
+    listEl.appendChild(li);
+
+    return { c, li, marker };
+  });
+
+  // Cadre la carte pour montrer tous les commerçants
+  const bounds = L.latLngBounds(commercants.map((c) => [c.lat, c.lng]));
+  map.fitBounds(bounds, { padding: [30, 30] });
+
+  // Recherche
+  searchEl.addEventListener("input", () => {
+    const q = searchEl.value.toLowerCase().trim();
+    let visible = 0;
+    items.forEach(({ c, li, marker }) => {
+      const match = (c.nom + " " + c.categorie + " " + c.adresse).toLowerCase().includes(q);
+      li.style.display = match ? "" : "none";
+      if (match) { marker.addTo(map); visible++; } else { map.removeLayer(marker); }
+    });
+    emptyEl.style.display = visible ? "none" : "block";
+  });
+</script>
+</body>
+</html>
