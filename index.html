@@ -278,17 +278,15 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-  // ===== TES COMMERÇANTS : modifie uniquement cette liste =====
-  // lat / lng = position sur la carte.
-  //   Pour les obtenir : clic droit sur le lieu dans Google Maps,
-  //   les deux nombres affichés en premier sont lat puis lng.
-  //
-  // horaires = horaires d'ouverture (facultatif).
-  //   Laisse {} si tu ne les connais pas : rien ne s'affichera.
-  //   Sinon, un jour par ligne ; un jour absent = fermé ce jour-là. Exemple :
-  //   horaires: { lun: "14:00-19:00", mar: "9:00-12:30, 14:00-19:00", mer: "9:00-12:30, 14:00-19:00",
-  //               jeu: "9:00-12:30, 14:00-19:00", ven: "9:00-12:30, 14:00-19:00", sam: "9:00-19:00" }
-  const commercants = [
+  // =====================================================================
+  //  RÉGLAGE : colle entre les guillemets le lien CSV de ton Google s
+  //  (Fichier > Partager > Publier sur le Web > choisir la feuille > CSV)
+  // =====================================================================
+  const LIEN_GOOGLE_SHEETS = "https://docs.google.com/spreadsheets/d/18OZm2hefiO1vlEsCWRtr7db-qsQYgR6_FC8ZutMLAd8/edit?hl=fr&gid=1000852631#gid=1000852631";
+
+  // Liste de secours : utilisée tant que le lien ci-dessus est vide,
+  // ou si le Google Sheets est inaccessible.
+  const COMMERCANTS_DE_SECOURS = [
     { nom: "Opticien Flers - Krys", categorie: "Opticien", adresse: "54 Rue du 6 Juin, 61100 Flers", description: "", lat: 48.74905, lng: -0.56850, horaires: {} },
     { nom: "La Nostra", categorie: "Restaurant", adresse: "2 Rue Henri Véniard, 61100 Flers", description: "", lat: 48.750716, lng: -0.566432, horaires: {} },
     { nom: "Cavavin Flers", categorie: "Cave à vins", adresse: "1104 Rue de Domfront, 61100 Flers", description: "", lat: 48.730788, lng: -0.578974, horaires: {} },
@@ -296,25 +294,105 @@
     { nom: "A Marilys Passion", categorie: "Fleuriste", adresse: "15 Rue de Paris, 61100 Flers", description: "", lat: 48.750341, lng: -0.565147, horaires: {} },
     { nom: "APN Studio (Studio Pottier)", categorie: "Photographe", adresse: "31 Rue de Domfront, 61100 Flers", description: "", lat: 48.746674, lng: -0.569610, horaires: {} },
     { nom: "Boulangerie Maison Besnard", categorie: "Boulangerie", adresse: "3 Rue Marie Curie, 61100 Flers", description: "", lat: 48.735883, lng: -0.576055, horaires: {} },
-    // Position approximative (près de Cavavin) : à vérifier
     { nom: "V and B Flers", categorie: "Cave et bar", adresse: "1026 Rue de Domfront, 61100 Flers", description: "", lat: 48.732095, lng: -0.579256, horaires: {} }
   ];
-  // =============================================================
+
+  // ---------- Lecture du Google Sheets ----------
+  // Colonnes reconnues (l'ordre et les accents n'ont pas d'importance) :
+  // Nom | Catégorie | Adresse | Description | Coordonnées GPS | Lundi | Mardi | ... | Dimanche
+  function lireCSV(txt) {
+    const lignes = []; let ligne = [], champ = "", guillemets = false;
+    for (let i = 0; i < txt.length; i++) {
+      const ch = txt[i];
+      if (guillemets) {
+        if (ch === '"') { if (txt[i + 1] === '"') { champ += '"'; i++; } else guillemets = false; }
+        else champ += ch;
+      } else if (ch === '"') guillemets = true;
+      else if (ch === ",") { ligne.push(champ); champ = ""; }
+      else if (ch === "\n") { ligne.push(champ); lignes.push(ligne); ligne = []; champ = ""; }
+      else if (ch !== "\r") champ += ch;
+    }
+    if (champ || ligne.length) { ligne.push(champ); lignes.push(ligne); }
+    return lignes;
+  }
+  const simplifier = (t) => (t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]/g, "");
+  const CLES_JOURS = { lun: "lun", mar: "mar", mer: "mer", jeu: "jeu", ven: "ven", sam: "sam", dim: "dim" };
+
+  function lireCoordonnees(texte) {
+    const nombres = (texte || "").match(/-?\d+[.,]\d+/g);
+    if (!nombres || nombres.length < 2) return null;
+    const [lat, lng] = nombres.map((n) => parseFloat(n.replace(",", ".")));
+    return isFinite(lat) && isFinite(lng) ? { lat, lng } : null;
+  }
+
+  function depuisCSV(txt) {
+    const [entete, ...lignes] = lireCSV(txt);
+    if (!entete) return [];
+    const colonnes = entete.map(simplifier);
+    const trouver = (...noms) => colonnes.findIndex((c) => noms.some((n) => c.startsWith(n)));
+    const iNom = trouver("nom"), iCat = trouver("categorie"), iAdr = trouver("adresse"),
+          iDesc = trouver("description", "avantage"), iGps = trouver("coordonnees", "gps", "position"),
+          iLat = colonnes.indexOf("lat") >= 0 ? colonnes.indexOf("lat") : trouver("latitude"),
+          iLng = colonnes.indexOf("lng") >= 0 ? colonnes.indexOf("lng") : trouver("longitude");
+    const iJours = {};
+    Object.keys(CLES_JOURS).forEach((j) => { iJours[j] = trouver(j); });
+    const val = (l, i) => (i >= 0 && l[i] ? l[i].trim() : "");
+
+    return lignes.map((l) => {
+      const c = { nom: val(l, iNom), categorie: val(l, iCat), adresse: val(l, iAdr), description: val(l, iDesc), horaires: {} };
+      const gps = lireCoordonnees(val(l, iGps)) || lireCoordonnees(val(l, iLat) + " " + val(l, iLng));
+      if (gps) { c.lat = gps.lat; c.lng = gps.lng; }
+      Object.entries(iJours).forEach(([j, i]) => {
+        const h = val(l, i);
+        if (h && !/ferm/i.test(h)) c.horaires[j] = h;
+      });
+      return c;
+    }).filter((c) => c.nom);
+  }
+
+  // Si la colonne "Coordonnées GPS" est vide, on cherche la position à partir de l'adresse
+  async function completerPosition(c) {
+    if (isFinite(c.lat) && isFinite(c.lng)) return c;
+    try {
+      const r = await fetch("https://api-adresse.data.gouv.fr/search/?limit=1&q=" + encodeURIComponent(c.adresse));
+      const f = (await r.json()).features[0];
+      if (f) { c.lng = f.geometry.coordinates[0]; c.lat = f.geometry.coordinates[1]; }
+    } catch (e) { /* on laisse le commerçant sans position */ }
+    return c;
+  }
+
+  async function chargerCommercants() {
+    if (!LIEN_GOOGLE_SHEETS) return COMMERCANTS_DE_SECOURS;
+    try {
+      const r = await fetch(LIEN_GOOGLE_SHEETS, { cache: "no-store" });
+      if (!r.ok) throw new Error(r.status);
+      const liste = depuisCSV(await r.text());
+      if (!liste.length) throw new Error("tableau vide");
+      return await Promise.all(liste.map(completerPosition));
+    } catch (e) {
+      console.warn("Google Sheets illisible, liste de secours utilisée :", e);
+      return COMMERCANTS_DE_SECOURS;
+    }
+  }
+
+  // Protège l'affichage si quelqu'un tape des caractères spéciaux dans le tableau
+  const esc = (t) => String(t || "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 
   // ---------- Horaires ----------
   const JOURS = ["dim", "lun", "mar", "mer", "jeu", "ven", "sam"];
   const JOURS_LONGS = { dim: "dimanche", lun: "lundi", mar: "mardi", mer: "mercredi", jeu: "jeudi", ven: "vendredi", sam: "samedi" };
 
   function versMinutes(t) {
-    const [h, m] = t.trim().replace("h", ":").split(":");
+    const [h, m] = t.trim().toLowerCase().replace("h", ":").split(":");
     return parseInt(h, 10) * 60 + (parseInt(m, 10) || 0);
   }
   function plages(texte) {
     if (!texte) return [];
-    return texte.split(",").map((p) => {
+    return texte.replace(/[–—à]/g, "-").split(/[,;\/]| et /).map((p) => {
       const [a, b] = p.split("-");
+      if (!a || !b) return null;
       return { debut: versMinutes(a), fin: versMinutes(b), texteFin: b.trim(), texteDebut: a.trim() };
-    });
+    }).filter((p) => p && isFinite(p.debut) && isFinite(p.fin));
   }
   function statut(horaires) {
     if (!horaires || !Object.keys(horaires).length) return null;
@@ -337,7 +415,7 @@
     const s = statut(c.horaires);
     if (!s) return "";
     return '<div class="status"><strong class="' + (s.ouvert ? "open" : "closed") + '">' +
-      (s.ouvert ? "Ouvert" : "Fermé") + "</strong>" + (s.texte ? " · " + s.texte : "") + "</div>";
+      (s.ouvert ? "Ouvert" : "Fermé") + "</strong>" + (s.texte ? " · " + esc(s.texte) : "") + "</div>";
   }
 
   // ---------- Carte ----------
@@ -353,10 +431,9 @@
 
   function ajusterCarte() {
     if (!mapEl.offsetParent) return; // carte cachée
-    const haut = mapEl.getBoundingClientRect().top + window.scrollY;
-    const dispo = window.innerHeight - Math.max(0, haut - window.scrollY) - 16;
+    const dispo = window.innerHeight - Math.max(0, mapEl.getBoundingClientRect().top) - 16;
     mapEl.style.height = window.matchMedia("(min-width: 900px)").matches
-      ? (window.innerHeight - 32) + "px"
+      ? (window.innerHeight - 100) + "px"
       : Math.max(320, dispo) + "px";
     map.invalidateSize();
   }
@@ -380,69 +457,75 @@
   tabCarte.addEventListener("click", () => afficher("carte"));
   window.addEventListener("resize", ajusterCarte);
 
-  // ---------- Liste ----------
+  // ---------- Liste, filtres, recherche ----------
   const listEl = document.getElementById("list");
   const emptyEl = document.getElementById("empty");
   const searchEl = document.getElementById("search");
   const chipsEl = document.getElementById("chips");
+  let items = [];
+  let categorieActive = "";
 
   function lienItineraire(c) {
     return "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(c.nom + ", " + c.adresse);
   }
 
-  const items = commercants.map((c) => {
-    const pos = [c.lat, c.lng];
-    const marker = L.marker(pos).addTo(map).bindPopup(
-      "<strong>" + c.nom + "</strong><br>" + c.adresse +
-      (c.description ? "<br>" + c.description : "") +
-      htmlStatut(c) +
-      '<br><a class="popup-btn" href="' + lienItineraire(c) + '" target="_blank" rel="noopener">Itinéraire</a>'
-    );
-
-    const li = document.createElement("li");
-    li.innerHTML =
-      '<div class="info">' +
-        '<span class="name">' + c.nom + "</span>" +
-        (c.categorie ? '<span class="category">' + c.categorie + "</span>" : "") +
-        '<div class="address">' + c.adresse + "</div>" +
-        (c.description ? '<div class="desc">' + c.description + "</div>" : "") +
+  function afficherCommercants(commercants) {
+    items = commercants.map((c) => {
+      const aPosition = isFinite(c.lat) && isFinite(c.lng);
+      const pos = aPosition ? [c.lat, c.lng] : null;
+      const marker = aPosition ? L.marker(pos).addTo(map).bindPopup(
+        "<strong>" + esc(c.nom) + "</strong><br>" + esc(c.adresse) +
+        (c.description ? "<br>" + esc(c.description) : "") +
         htmlStatut(c) +
-      "</div>" +
-      '<a class="route-btn" href="' + lienItineraire(c) + '" target="_blank" rel="noopener" aria-label="Itinéraire vers ' + c.nom + '">' +
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>' +
-        "Y aller</a>";
-    // Le bouton ouvre l'itinéraire sans déclencher le centrage de la carte
-    li.querySelector(".route-btn").addEventListener("click", (e) => e.stopPropagation());
-    li.addEventListener("click", () => {
-      document.querySelectorAll("#list li").forEach((el) => el.classList.remove("active"));
-      li.classList.add("active");
-      if (!window.matchMedia("(min-width: 900px)").matches) afficher("carte");
-      map.setView(pos, 17);
-      marker.openPopup();
+        '<br><a class="popup-btn" href="' + lienItineraire(c) + '" target="_blank" rel="noopener">Itinéraire</a>'
+      ) : null;
+
+      const li = document.createElement("li");
+      li.innerHTML =
+        '<div class="info">' +
+          '<span class="name">' + esc(c.nom) + "</span>" +
+          (c.categorie ? '<span class="category">' + esc(c.categorie) + "</span>" : "") +
+          '<div class="address">' + esc(c.adresse) + "</div>" +
+          (c.description ? '<div class="desc">' + esc(c.description) + "</div>" : "") +
+          htmlStatut(c) +
+        "</div>" +
+        '<a class="route-btn" href="' + lienItineraire(c) + '" target="_blank" rel="noopener" aria-label="Itinéraire vers ' + esc(c.nom) + '">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>' +
+          "Y aller</a>";
+      // Le bouton ouvre l'itinéraire sans déclencher le centrage de la carte
+      li.querySelector(".route-btn").addEventListener("click", (e) => e.stopPropagation());
+      li.addEventListener("click", () => {
+        if (!marker) return;
+        document.querySelectorAll("#list li").forEach((el) => el.classList.remove("active"));
+        li.classList.add("active");
+        if (!window.matchMedia("(min-width: 900px)").matches) afficher("carte");
+        map.setView(pos, 17);
+        marker.openPopup();
+      });
+      listEl.appendChild(li);
+      return { c, li, marker, pos };
     });
-    listEl.appendChild(li);
-    return { c, li, marker, pos };
-  });
 
-  map.fitBounds(L.latLngBounds(items.map((i) => i.pos)), { padding: [30, 30], maxZoom: 16 });
+    const points = items.filter((i) => i.pos).map((i) => i.pos);
+    if (points.length) map.fitBounds(L.latLngBounds(points), { padding: [30, 30], maxZoom: 16 });
 
-  // ---------- Filtres par catégorie ----------
-  let categorieActive = "";
-  const categories = [...new Set(commercants.map((c) => c.categorie).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
-  ["", ...categories].forEach((cat) => {
-    const b = document.createElement("button");
-    b.className = "chip";
-    b.textContent = cat || "Tous";
-    b.setAttribute("aria-pressed", String(cat === ""));
-    b.addEventListener("click", () => {
-      categorieActive = cat;
-      chipsEl.querySelectorAll(".chip").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-      filtrer();
+    // Filtres par catégorie, créés à partir des catégories du tableau
+    const categories = [...new Set(commercants.map((c) => c.categorie).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+    ["", ...categories].forEach((cat) => {
+      const b = document.createElement("button");
+      b.className = "chip";
+      b.textContent = cat || "Tous";
+      b.setAttribute("aria-pressed", String(cat === ""));
+      b.addEventListener("click", () => {
+        categorieActive = cat;
+        chipsEl.querySelectorAll(".chip").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+        filtrer();
+      });
+      chipsEl.appendChild(b);
     });
-    chipsEl.appendChild(b);
-  });
+    filtrer();
+  }
 
-  // ---------- Recherche + filtre ----------
   function filtrer() {
     const q = searchEl.value.toLowerCase().trim();
     let visible = 0;
@@ -451,12 +534,18 @@
       const catOk = !categorieActive || c.categorie === categorieActive;
       const match = texteOk && catOk;
       li.style.display = match ? "" : "none";
-      if (match) { marker.addTo(map); visible++; } else { map.removeLayer(marker); }
+      if (marker) { if (match) marker.addTo(map); else map.removeLayer(marker); }
+      if (match) visible++;
     });
+    emptyEl.textContent = "Aucun commerçant trouvé.";
     emptyEl.style.display = visible ? "none" : "block";
   }
   searchEl.addEventListener("input", filtrer);
 
+  // ---------- Démarrage ----------
+  emptyEl.textContent = "Chargement de la liste…";
+  emptyEl.style.display = "block";
+  chargerCommercants().then(afficherCommercants);
   ajusterCarte();
 </script>
 </body>
